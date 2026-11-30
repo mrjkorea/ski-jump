@@ -41,6 +41,11 @@ const head = `<!DOCTYPE html>
     <link rel="preload" href="./textures/snow.webp" as="image" type="image/webp" />`;
 const html = wmDir
   ? `${head}
+    <meta name="mrj-host" content="word-master" />
+    <script>
+      /* Word Master public mode (news packs): this game saves nothing on the device. */
+      (function () { try { var p = window.parent; if (p && p !== window && p.WM_PUBLIC_PACK && typeof p.WM_useMemoryStorage === "function") p.WM_useMemoryStorage(window); } catch (e) {} })();
+    </script>
     <script type="module" crossorigin src="./${js}?v=${build}"></script>
     <link rel="stylesheet" crossorigin href="./${css}?v=${build}">
   </head>
