@@ -286,12 +286,18 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
     refill(); nextTrial(true); hudUpdate();
   }
   function seed() {
-    if (isMrjTeacher()) {
-      for (const it of e.items || []) if (it) c.roundDone[it.item_id] = true;
-      c.corrects = target();
-      return;
-    }
+    // A teacher (or any account whose cloud rows say "already done") must not start the game
+    // pre-completed: the run would end on the first tap with a gold medal and 0 points.
+    // Teachers still cannot lose (see the miss handler), they just ski the words like a student.
+    if (isMrjTeacher()) return;
     seedFromRows(e, c, progressRows, target());
+  }
+  // Everything in the set already counts as passed: ski a fresh full round instead of winning
+  // without a single answer. Server rows are untouched either way.
+  function freshRoundIfComplete() {
+    if (c.corrects < target()) return false;
+    c.roundDone = {}; c.corrects = 0;
+    return true;
   }
   function begin(name) {
     c.studentId = String(name || studentId || (window.MRJ_AUTH && window.MRJ_AUTH.student && window.MRJ_AUTH.student()) || "Student").slice(0, 24);
@@ -300,7 +306,7 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
     $("#sj-pause").classList.remove("hidden");
     audio.unlock(); audio.tap(); buzz(15); audio.startMusic();
     world.reset(); world.setSkiing(true); seed();
-    if (c.corrects >= target()) { world.setSkiing(false); return finish(); }
+    freshRoundIfComplete();
     refill(); nextTrial(true); hudUpdate();
   }
   // Known name (Word Master / sign-in): skip typing, keep one tap so audio can unlock on iPhone.
@@ -311,7 +317,7 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
   }
 
   // cloud progress (mrj-signin) — same events/rules as before
-  function onRows(rows) { progressRows = Array.isArray(rows) ? rows : []; seed(); if (c.view === "play") { refill(); hudUpdate(); } }
+  function onRows(rows) { progressRows = Array.isArray(rows) ? rows : []; seed(); if (c.view === "play") { if (freshRoundIfComplete()) { c.trial = null; nextTrial(true); } else refill(); hudUpdate(); } }
   window.addEventListener("mrj-auth-ready", (ev) => {
     const d = (ev && ev.detail) || {};
     progressRows = Array.isArray(d.progress) ? d.progress.slice() : [];
