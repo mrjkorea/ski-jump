@@ -103,6 +103,11 @@ export function createAudio() {
   function land() { play("whoosh", { vol: 0.7, rate: 0.9 }); }
   function carve(amount) { if (amount > 0.6) play("whoosh", { vol: 0.25 * amount, rate: 1.2 }); }
   function boost() { play("whoosh", { vol: 0.55, rate: 1.35 }); }
+  function tap() { tone(680, 0.055, { type: "sine", vol: 0.09, slide: 140 }); }
+  function pause(on) {
+    tone(on ? 520 : 420, 0.09, { type: "triangle", vol: 0.1, slide: on ? -110 : 160 });
+    duck(!!on);
+  }
 
   // Question/word cue: pack audio first, then slug fallbacks (same order as the old engine).
   async function speak(urls) {
@@ -127,5 +132,5 @@ export function createAudio() {
     }
     return muted;
   }
-  return { unlock, play, correct, wrong, fall, treeCrash, win, land, carve, boost, speak, startMusic, stopMusic, stopAll, state: () => (ctx ? ctx.state : "none"), setMuted, isMuted: () => muted, ready: () => loading };
+  return { unlock, play, correct, wrong, fall, treeCrash, win, land, carve, boost, tap, pause, speak, startMusic, stopMusic, stopAll, state: () => (ctx ? ctx.state : "none"), setMuted, isMuted: () => muted, ready: () => loading };
 }
