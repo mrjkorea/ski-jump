@@ -27,7 +27,7 @@ setTimeout(function(){window.dispatchEvent(new CustomEvent("mrj-auth-ready",{det
 const fails = [];
 const check = (ok, msg) => { console.log((ok ? "PASS " : "FAIL ") + msg); if (!ok) fails.push(msg); };
 
-// in-page autopilot: steer toward the right (or a wrong) ramp
+// in-page autopilot: steer toward the right (or a wrong) ramp, and step around the polar bear
 const PILOT = (mode) => {
   const lanes = [-5, 0, 5];
   clearInterval(window.__pilot);
@@ -35,7 +35,13 @@ const PILOT = (mode) => {
     const s = window.MRJSkiJump && window.MRJSkiJump.getState();
     if (!s || s.view !== "play" || s.correct_lane == null) return;
     const lane = mode === "wrong" ? (s.correct_lane + 1) % 3 : s.correct_lane;
-    const dx = lanes[lane] - s.x;
+    let tx = lanes[lane];
+    const b = s.bear;
+    // the bear blocks ~4 units of the slope: swing wide of it, then come back to the ramp lane
+    if (b && b.on && Math.abs(b.z) < 55 && Math.abs(tx - b.x) < 6) {
+      tx = Math.max(-8.5, Math.min(8.5, b.x + (tx >= b.x ? 5 : -5)));
+    }
+    const dx = tx - s.x;
     const fire = (t, k) => window.dispatchEvent(new KeyboardEvent(t, { key: k }));
     if (dx < -0.3) { fire("keyup", "ArrowRight"); fire("keydown", "ArrowLeft"); }
     else if (dx > 0.3) { fire("keyup", "ArrowLeft"); fire("keydown", "ArrowRight"); }
@@ -133,6 +139,35 @@ try {
   st = await page.evaluate(() => window.MRJSkiJump.getState());
   check(st.view === "end" && st.errors === 0 && st.lives === 0, "side tree ends the run (no wrong answer recorded)");
   check(await page.evaluate(() => /hit a tree/.test(document.querySelector("#sj-end").textContent)), "tree card text");
+
+  // ---- 2c. polar bear walks across the slope; skiing into it ends the run
+  await page.evaluate(() => clearInterval(window.__pilot));
+  await page.click("#sj-again");
+  await waitView(page, "play");
+  await page.waitForFunction(() => { const s = window.MRJSkiJump.getState(); return s.bear && s.bear.on; }, null, { timeout: 240000 });
+  check(true, "polar bear appears in the run");
+  await page.evaluate(() => {
+    clearInterval(window.__bearpilot);
+    window.__bearpilot = setInterval(() => {
+      const s = window.MRJSkiJump.getState();
+      if (!s || s.view !== "play" || !s.bear || !s.bear.on) return;
+      const tx = Math.max(-9, Math.min(9, s.bear.x));
+      const dx = tx - s.x;
+      const fire = (t, k) => window.dispatchEvent(new KeyboardEvent(t, { key: k }));
+      if (dx < -0.2) { fire("keyup", "ArrowRight"); fire("keydown", "ArrowLeft"); }
+      else if (dx > 0.2) { fire("keyup", "ArrowLeft"); fire("keydown", "ArrowRight"); }
+      else { fire("keyup", "ArrowLeft"); fire("keyup", "ArrowRight"); }
+    }, 40);
+  });
+  await page.waitForFunction(() => window.MRJSkiJump.getState().bear && window.MRJSkiJump.getState().bear.z > -40, null, { timeout: 240000 });
+  await page.screenshot({ path: `${out}/10b-polar-bear-closer.png` });
+  await waitView(page, "end");
+  await page.evaluate(() => clearInterval(window.__bearpilot));
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${out}/10c-bear-card.png` });
+  st = await page.evaluate(() => window.MRJSkiJump.getState());
+  check(st.lives === 0 && st.errors === 0, "polar bear ends the run (no wrong answer recorded)");
+  check(await page.evaluate(() => /polar bear/.test(document.querySelector("#sj-end").textContent)), "bear card text");
   await ctx.close();
 
   // ---- 3. iPhone portrait, low quality

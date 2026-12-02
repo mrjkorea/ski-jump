@@ -53,7 +53,7 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
     <div class="steer-hint hidden" id="sj-hint"><span id="sj-hl">◀</span><em>tap sides to steer · slide up = faster</em><span id="sj-hr">▶</span></div>
     <div class="card start" id="sj-start">
       <div class="logo"><b>SKI</b><b>JUMP</b></div>
-      <div class="mrj-h2p" id="mrj-h2p"><h2>HOW TO PLAY</h2><ul class="mrj-h2p-list"><li><span class="ic">📖</span>Read the meaning at the top.</li><li><span class="ic">⛷️</span>Ski onto the ramp with the right word.</li><li><span class="ic">🌲</span>Wrong ramp or a tree = crash!</li></ul><div class="mrj-h2p-ctl"><div class="ctl"><b>💻 Computer</b><span><kbd>←</kbd><kbd>→</kbd> steer</span><span><kbd>↑</kbd> go faster</span></div><div class="ctl"><b>📱 Touch</b><span>👈 Tap left side = go left</span><span>👉 Tap right side = go right</span><span>👆 Slide up = go faster</span></div></div></div>
+      <div class="mrj-h2p" id="mrj-h2p"><h2>HOW TO PLAY</h2><ul class="mrj-h2p-list"><li><span class="ic">📖</span>Read the meaning at the top.</li><li><span class="ic">⛷️</span>Ski onto the ramp with the right word.</li><li><span class="ic">🌲</span>Wrong ramp or a tree = crash!</li><li><span class="ic">🐻</span>Ski around the polar bear — hitting it ends the run!</li></ul><div class="mrj-h2p-ctl"><div class="ctl"><b>💻 Computer</b><span><kbd>←</kbd><kbd>→</kbd> steer</span><span><kbd>↑</kbd> go faster</span></div><div class="ctl"><b>📱 Touch</b><span>👈 Tap left side = go left</span><span>👉 Tap right side = go right</span><span>👆 Slide up = go faster</span></div></div></div>
       <form id="sj-form">
         <input id="sj-input" type="text" maxlength="24" placeholder="Your name" autocomplete="nickname" />
         <button class="go" type="submit">Start skiing</button>
@@ -264,7 +264,7 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
     end.innerHTML = `${confetti}<div class="medal ${dead ? "crash" : "gold"}"><span>${dead ? "!" : "★"}</span></div>
       ${starRow}
       <h2>${dead ? "Crashed!" : "Gold medal!"}</h2>
-      <p>${dead ? (c.deadReason === "tree" ? `${name} hit a tree. Start again.` : `${name} jumped the wrong ramp and fell. Start again.`) : `${name} got ${target()} right. The crowd cheered and they put a gold medal on.`}</p>
+      <p>${dead ? (c.deadReason === "tree" ? `${name} hit a tree. Start again.` : c.deadReason === "bear" ? `${name} ran into a polar bear! Start again.` : `${name} jumped the wrong ramp and fell. Start again.`) : `${name} got ${target()} right. The crowd cheered and they put a gold medal on.`}</p>
       <div class="stats"><div><b id="sj-end-pts">${c.points}</b><span>points</span></div><div><b>${acc}%</b><span>accurate</span></div><div><b>${c.best}</b><span>best combo</span></div></div>
       ${board.length > 1 ? `<div class="board">${board.slice(0, 8).map((b, k) => `${k + 1}. ${esc(b.student_id)} — ${b.points} pts`).join("<br>")}</div>` : ""}
       <button class="go" id="sj-again" type="button">${dead ? "Try again" : "One more go!"}</button>`;
@@ -437,6 +437,15 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
         else if (ev.type === "land" || ev.type === "crashdone") landed();
         else if (ev.type === "carve") audio.carve(ev.amount);
         else if (ev.type === "fall") { audio.fall(); toast("CRASH!", "bad"); flash("bad"); buzz([55, 35, 70]); }
+        else if (ev.type === "growl") audio.growl(ev.vol, ev.rate);
+        else if (ev.type === "bear") { toast("POLAR BEAR!", "warn"); flash("bad"); buzz(28); }
+        else if (ev.type === "bearcrash" && !c.pendingLand) {
+          if (isMrjTeacher()) { toast("Polar bear — go around!", "warn"); nextTrial(false); continue; }
+          c.lives = 0; c.streak = 0; c.deadReason = "bear"; if (c.trial) c.trial.locked = true;
+          audio.bearRoar(); audio.fall(); toast("POLAR BEAR!", "bad"); flash("bad"); buzz([70, 40, 90, 40, 120]);
+          showPlay(false); world.hideRow();
+          c.pendingLand = { correct: false, dead: true, goLand: false };
+        }
         else if (ev.type === "treecrash" && !c.pendingLand) {
           if (isMrjTeacher()) { toast("Tree — try again", "warn"); nextTrial(false); continue; }
           c.lives = 0; c.streak = 0; c.deadReason = "tree"; if (c.trial) c.trial.locked = true;
@@ -461,6 +470,7 @@ export function startGame(root, { pack, studentId = "", sessionMode = false, qua
         current_item: c.trial ? c.trial.item.item_id : null, correct_lane: c.trial ? c.trial.correctLane : null, choices: c.trial ? c.trial.choices.slice() : [],
         airborne: world.isAirborne(), x: world.S.x, streak: c.streak, multiplier: mult(), quality: world.quality, muted: audio.isMuted(), paused: c.paused,
         version: VERSION, target_rule: sessionMode ? "wm:all-items" : "standalone:5", steer: c.holdSteer, boost: c.boost, session_mode: sessionMode,
+        bear: world.getBear(),
       };
     },
     getRecords: () => c.records.slice(),

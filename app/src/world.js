@@ -2,11 +2,17 @@ import * as THREE from "three";
 import { makeRenderer, guardContext, SoftRenderer, clearGlMsg } from "./gl-guard.js";
 import { createSkier } from "./skier.js";
 import { createParticles, createSnowfall, createSkiTracks } from "./fx.js";
+import { createPolarBear } from "./bear.js";
 
 const LANES = [-5, 0, 5];
 const RAMP_W = 3.4, RAMP_L = 5, RAMP_H = 1.25, HIT_HALF = 1.85;
-const ROW_START = -72, BASE_SPEED = 13, BOOST_SPEED = 9;
+const ROW_START = -140, BASE_SPEED = 13, BOOST_SPEED = 9;
 const TRACK = 10.5;
+// polar bear: it walks across the slope between the skier and the next ramp row
+const BEAR_WALK = 4.7;      // sideways speed, units/s
+const BEAR_HALF = 1.9;      // half of its length along the slope — the part you must not ski into
+const BEAR_Z = 1.25;        // how near the skier's line it has to be to count as a hit
+const BEAR_SPAWN_Z = -62;   // where it appears ahead of the skier
 
 function colorGeo(g, hex) {
   const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
@@ -316,6 +322,10 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
   const fx = createParticles(600); scene.add(fx.points);
   const snow = createSnowfall(900); scene.add(snow.points);
 
+  // the polar bear that crosses the slope
+  const bear = createPolarBear(); scene.add(bear.root);
+  const bearVec = new THREE.Vector3();
+
   // ---- state
   const S = {
     x: 0, vx: 0, y: 0, vy: 0, steer: 0, boost: 0, speed: 0, speedBonus: 0, skiing: false, paused: false,
@@ -323,6 +333,8 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
     rowZ: null, rowVisible: false, rowLane: -1, rowDecided: false, treeLane: -1, activeLane: -1,
     timeScale: 1, tsTarget: 1, hitStop: 0, trauma: 0, fovKick: 0, crashT: 0, cerT: 0, cerCb: null, t: 0, landed: false,
     airLane: -1, streak: 1, apexBurst: false, carveCd: 0,
+    bearDue: -1,                                  // seconds until the next bear walks out
+    bear: { on: false, x: 0, z: 0, dir: 1, growlT: 0, nextGrowl: 0, hit: false },
   };
   const events = [];
   let quality = forceQ || (weak ? "ultra" : "high"), fpsAcc = 0, fpsN = 0, fpsWin = 0, lowLocked = !!forceQ || weak;
@@ -359,12 +371,57 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
   // ---- API
   function showRow() {
     S.rowZ = ROW_START; S.rowVisible = true; S.rowDecided = false; S.treeLane = -1; S.activeLane = -1;
+    S.bearDue = 1.5 + Math.random() * 0.9;
     ramps.forEach((r) => { r.visible = true; r.scale.set(1, 1, 1); });
   }
   function hideRow() {
     S.rowVisible = false; S.activeLane = -1;
     ramps.forEach((r) => (r.visible = false));
     labels.forEach((el) => el.classList.remove("aligned"));
+  }
+
+  // A bear steps out just outside one edge and walks across the slope. It keeps walking after it
+  // passes the skier so nothing pops away in view.
+  function spawnBear() {
+    const B = S.bear, dir = Math.random() < 0.5 ? -1 : 1;
+    B.on = true; B.hit = false; B.dir = dir;
+    B.x = -dir * (TRACK + 3.2);
+    B.z = BEAR_SPAWN_Z - Math.random() * 16;
+    B.nextGrowl = 0.05; B.growlT = 0;
+    bear.root.rotation.y = dir * Math.PI / 2;
+    bear.root.visible = true;
+    bear.root.position.set(B.x, 0, B.z);
+    events.push({ type: "bear" });
+  }
+  function hideBear() {
+    S.bear.on = false; S.bear.hit = false; S.bearDue = -1;
+    bear.root.visible = false;
+  }
+  function bearCrash() {
+    S.bear.hit = true;
+    groundCrash(true);
+    S.trauma = 1.1;
+    fx.burst(S.x, 1.1, 0, 60, { speed: 5.2, up: 4.4, size: 0.62, life: 1.5, colors: [0xffffff, 0xf3efe2, 0xdfeaff], force: true });
+    events.push({ type: "bearcrash" });
+  }
+  // growl + frost breath while the bear is walking, louder as it gets near
+  function bearVoice(dt) {
+    const B = S.bear;
+    if (!B.on) return;
+    B.nextGrowl -= dt;
+    if (B.nextGrowl > 0) return;
+    B.nextGrowl = 1.35 + Math.random() * 0.9;
+    B.growlT = 1;
+    const near = THREE.MathUtils.clamp(1 - Math.abs(B.z) / 110, 0.18, 1);
+    events.push({ type: "growl", vol: 0.32 + near * 0.68, rate: 0.92 + Math.random() * 0.16 });
+    bear.muzzleWorld(bearVec);
+    for (let i = 0; i < 5; i++) {
+      fx.emit({
+        x: bearVec.x + (Math.random() - 0.5) * 0.25, y: bearVec.y, z: bearVec.z,
+        vx: (Math.random() - 0.5) * 0.8, vy: 0.25 + Math.random() * 0.5, vz: 1.1 + Math.random(),
+        life: 0.9, size: 0.30 + Math.random() * 0.22, color: 0xffffff, g: -0.6, drag: 1.6,
+      });
+    }
   }
   function launch(lane, streak = 1) {
     S.mode = "ramp"; S.airLane = lane; S.streak = streak; S.apexBurst = false;
@@ -396,12 +453,12 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
   function reset() {
     S.x = 0; S.vx = 0; S.y = 0; S.vy = 0; S.mode = S.skiing ? "ski" : "idle"; S.rowZ = null; S.timeScale = 1; S.tsTarget = 1;
     S.trauma = 0; S.hitStop = 0; S.wrong = false; S.paused = false; S.activeLane = -1;
-    finish.visible = false; hideRow(); skier.reset(); tracks.reset(); events.length = 0;
+    finish.visible = false; hideRow(); hideBear(); skier.reset(); tracks.reset(); events.length = 0;
   }
   function setSkiing(on) {
     S.skiing = !!on;
     if (on && (S.mode === "idle" || S.mode === "crash" || S.mode === "ceremony")) S.mode = "ski";
-    if (!on && S.mode === "ski") S.mode = "idle";
+    if (!on) { if (S.mode === "ski") S.mode = "idle"; hideBear(); }
   }
   function pullEvents() { return events.splice(0, events.length); }
 
@@ -475,6 +532,25 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
         if (S._pendingMiss) { S._pendingMiss = false; events.push({ type: "missed" }); }
       }
       if (S.rowZ > 40) hideRow();
+    }
+
+    // polar bear: steps out ahead of the skier and walks across the slope
+    const B = S.bear;
+    if (S.mode === "ski" && S.rowVisible && !B.on && S.bearDue > 0) {
+      S.bearDue -= dt;
+      if (S.bearDue <= 0) spawnBear();
+    }
+    if (B.on) {
+      B.z += dz;
+      B.x += B.dir * BEAR_WALK * dt;
+      B.growlT = Math.max(0, B.growlT - dt);
+      // head finds the skier; jaw drops while it growls
+      const look = THREE.MathUtils.clamp(Math.atan2(B.z * B.dir, Math.max(0.6, (S.x - B.x) * B.dir)), -0.6, 0.6);
+      bear.root.position.set(B.x, 0, B.z);
+      bear.update(dt, { walking: true, growl: B.growlT, dir: B.dir, look });
+      bearVoice(dt);
+      if (!B.hit && S.mode === "ski" && Math.abs(B.z) < BEAR_Z && Math.abs(S.x - B.x) < BEAR_HALF) bearCrash();
+      if (B.z > 16 || Math.abs(B.x) > TRACK + 8) hideBear();
     }
 
     // vertical: ramp ride -> flight -> landing
@@ -678,7 +754,8 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
   events.push = (e) => { if (e.type === "pending-miss") { S._pendingMiss = true; return events.length; } return _push(e); };
 
   resize();
-  const diag = { get renderer() { return renderer; }, get gpu() { return renderer.mrjGpu || ""; }, get weak() { return weak; }, get soft() { return !!renderer.isSoft; }, get quality() { return quality; }, get fpsCap() { return fpsCap; }, drawFps: 0 };
+  const diag = { get renderer() { return renderer; }, get gpu() { return renderer.mrjGpu || ""; }, get weak() { return weak; }, get soft() { return !!renderer.isSoft; }, get quality() { return quality; }, get fpsCap() { return fpsCap; }, drawFps: 0,
+    bear, spawnBear, hideBear, get state() { return S; } };
   window.MRJ_STAGE3D = diag;
   return {
     get renderer() { return renderer; }, camera, scene, S,
@@ -688,6 +765,8 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
     setSpeedBonus(v) { S.speedBonus = THREE.MathUtils.clamp(v || 0, 0, 4.5); },
     setPaused(p) { S.paused = !!p; },
     setQuality, get quality() { return quality; },
+    getBear: () => ({ on: S.bear.on, x: S.bear.x, z: S.bear.z, dir: S.bear.dir, hit: S.bear.hit }),
+    spawnBear, hideBear,
     isAirborne: () => S.mode === "air" || S.mode === "ramp",
     lanes: LANES,
   };
