@@ -9,8 +9,8 @@ const RAMP_W = 3.4, RAMP_L = 5, RAMP_H = 1.25, HIT_HALF = 1.85;
 const ROW_START = -140, BASE_SPEED = 13, BOOST_SPEED = 9;
 const TRACK = 10.5;
 // polar bear: it walks across the slope between the skier and the next ramp row
-const BEAR_WALK = 4.7;      // sideways speed, units/s
-const BEAR_HALF = 1.9;      // half of its length along the slope — the part you must not ski into
+const BEAR_WALK = 4.2;      // sideways speed, units/s
+const BEAR_HALF = 1.55;     // half of its length along the slope — the part you must not ski into
 const BEAR_Z = 1.25;        // how near the skier's line it has to be to count as a hit
 const BEAR_SPAWN_Z = -62;   // where it appears ahead of the skier
 
@@ -385,7 +385,7 @@ export function createWorld(container, labels, { quality: forceQ } = {}) {
   function spawnBear() {
     const B = S.bear, dir = Math.random() < 0.5 ? -1 : 1;
     B.on = true; B.hit = false; B.dir = dir;
-    B.x = -dir * (TRACK + 3.2);
+    B.x = -dir * (TRACK + 0.6);
     B.z = BEAR_SPAWN_Z - Math.random() * 16;
     B.nextGrowl = 0.05; B.growlT = 0;
     bear.root.rotation.y = dir * Math.PI / 2;

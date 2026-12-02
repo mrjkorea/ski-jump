@@ -37,16 +37,19 @@ const PILOT = (mode) => {
     const lane = mode === "wrong" ? (s.correct_lane + 1) % 3 : s.correct_lane;
     let tx = lanes[lane];
     const b = s.bear;
-    // the bear blocks ~4 units of the slope: swing wide of it, then come back to the ramp lane
-    if (b && b.on && Math.abs(b.z) < 55 && Math.abs(tx - b.x) < 6) {
-      tx = Math.max(-8.5, Math.min(8.5, b.x + (tx >= b.x ? 5 : -5)));
+    // the bear blocks ~4 units of the slope and keeps walking: stay on the side it has already
+    // left until it has gone past, then come back to the ramp lane
+    if (b && b.on && b.z < -3) {
+      tx = Math.max(-7.5, Math.min(7.5, b.x - b.dir * 6));
     }
     const dx = tx - s.x;
     const fire = (t, k) => window.dispatchEvent(new KeyboardEvent(t, { key: k }));
     if (dx < -0.3) { fire("keyup", "ArrowRight"); fire("keydown", "ArrowLeft"); }
     else if (dx > 0.3) { fire("keyup", "ArrowLeft"); fire("keydown", "ArrowRight"); }
     else { fire("keyup", "ArrowLeft"); fire("keyup", "ArrowRight"); }
-    fire(mode === "wrong" ? "keyup" : "keydown", "ArrowUp");
+    // ease off the boost while a bear is close, like a careful player
+    const slow = b && b.on && Math.abs(b.z) < 35;
+    fire(slow ? "keyup" : "keydown", "ArrowUp");
   }, 40);
 };
 
